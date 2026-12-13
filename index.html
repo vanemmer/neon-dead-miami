@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NEON DEAD: MIAMI</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Rajdhani:wght@500;700&display=swap');
+:root{--pink:#ff2d95;--cyan:#20f6e8;--purple:#8b35ff;--ink:#090714}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#070611;color:#fff;font-family:Rajdhani,Arial,sans-serif}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(255,45,149,.08),transparent 35%,rgba(32,246,232,.05));z-index:2}
+#game{display:block;width:100vw;height:100vh;cursor:crosshair}
+#hud{position:fixed;inset:0;pointer-events:none;z-index:3;text-shadow:0 0 10px #ff2d95}
+.top{position:absolute;left:24px;right:24px;top:18px;display:flex;justify-content:space-between;align-items:flex-start;gap:15px}
+.brand{font-family:'Press Start 2P',monospace;font-size:clamp(10px,1.5vw,17px);color:var(--pink);letter-spacing:1px;text-shadow:3px 3px 0 #46145d,0 0 18px var(--pink)}
+.stats{display:flex;gap:22px;font-size:19px;font-weight:700;text-transform:uppercase;letter-spacing:2px}
+.stats b{color:var(--cyan);font-size:23px}
+.bottom{position:absolute;left:24px;bottom:20px;right:24px;display:flex;justify-content:space-between;align-items:end}
+.health{width:210px;height:12px;border:1px solid var(--pink);background:#190b20;box-shadow:0 0 12px #ff2d9566}
+#hpbar{height:100%;width:100%;background:linear-gradient(90deg,#ff2d95,#ff8bcb);transition:width .15s}
+.small{font-size:14px;letter-spacing:2px;color:#c9c4df}
+#overlay{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(23,9,38,.78),rgba(4,3,12,.94));}
+.panel{text-align:center;padding:35px 28px;max-width:680px}
+h1{font-family:'Press Start 2P',monospace;font-size:clamp(24px,5vw,52px);line-height:1.45;color:var(--pink);text-shadow:4px 4px 0 #54206f,0 0 30px #ff2d95;margin:0 0 12px}
+.sub{font-size:20px;letter-spacing:5px;color:var(--cyan);margin-bottom:28px}
+p{font-size:18px;color:#d4cee7;line-height:1.55}
+button{pointer-events:auto;border:2px solid var(--cyan);background:#101026;color:#fff;padding:15px 25px;font:700 17px Rajdhani;letter-spacing:4px;text-transform:uppercase;cursor:pointer;box-shadow:0 0 18px #20f6e855;transition:.15s}
+button:hover{background:var(--cyan);color:#090714;box-shadow:0 0 30px var(--cyan)}
+.keys{display:flex;justify-content:center;flex-wrap:wrap;gap:10px 20px;margin:22px 0;color:#aaa4c1;font-size:15px}
+.keys span b{color:var(--pink)}
+#toast{position:absolute;top:23%;width:100%;text-align:center;color:var(--cyan);font-family:'Press Start 2P';font-size:12px;opacity:0;transition:opacity .25s}
+@media(max-width:600px){.top{left:12px;right:12px}.stats{gap:9px;font-size:13px}.stats b{font-size:17px}.brand{max-width:130px;line-height:1.7}.bottom{left:12px;right:12px}.health{width:140px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="top"><div class="brand">NEON DEAD<br>MIAMI</div><div class="stats"><div>WAVE <b id="wave">1</b></div><div>SCORE <b id="score">0</b></div><div>KILLS <b id="kills">0</b></div></div></div>
+ <div id="toast"></div>
+ <div class="bottom"><div><div class="small">VITAL SIGNS</div><div class="health"><div id="hpbar"></div></div></div><div class="small" id="weapon">9MM / INFINITE</div><div class="small">NEON DISTRICT · 1986</div></div>
+</div>
+<div id="overlay"><div class="panel"><h1>NEON DEAD</h1><div class="sub">MIAMI · 1986</div><p>Ночь длинная. Патроны бесконечные.<br>Не дай им добраться до тебя.</p><div class="keys"><span><b>WASD</b> ДВИЖЕНИЕ</span><span><b>МЫШЬ</b> ПРИЦЕЛ</span><span><b>ЛКМ</b> ОГОНЬ</span><span><b>SPACE</b> DASH</span></div><button id="start">НАЧАТЬ ЗАЧИСТКУ</button></div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W,H,dpr=1;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+const $=id=>document.getElementById(id);
+let running=false,player,zombies=[],bullets=[],particles=[],keys={},mouse={x:W/2,y:H/2,down:false},wave=1,score=0,kills=0,spawnLeft=0,spawnTimer=0,last=0,shake=0,dash=0,fireCd=0,toastTimer=0;
+const rand=(a,b)=>a+Math.random()*(b-a),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function reset(){player={x:W/2,y:H/2,r:12,hp:100,speed:225,inv:0,angle:0};zombies=[];bullets=[];particles=[];wave=1;score=0;kills=0;spawnLeft=8;spawnTimer=.5;dash=0;fireCd=0;updateHud()}
+function updateHud(){$('wave').textContent=wave;$('score').textContent=score;$('kills').textContent=kills;$('hpbar').style.width=Math.max(0,player.hp)+'%'}
+function toast(s){$('toast').textContent=s;$('toast').style.opacity=1;toastTimer=1.5}
+function start(){reset();running=true;$('overlay').style.display='none';last=performance.now();requestAnimationFrame(loop)}
+$('start').onclick=start;
+addEventListener('keydown',e=>{keys[e.code]=true;if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='Space'&&running&&dash<=0){dash=.18;player.inv=.3}});
+addEventListener('keyup',e=>keys[e.code]=false);
+canvas.addEventListener('mousemove',e=>{mouse.x=e.clientX;mouse.y=e.clientY});
+canvas.addEventListener('mousedown',e=>{if(e.button===0)mouse.down=true});
+addEventListener('mouseup',e=>{if(e.button===0)mouse.down=false});
+function spawnZombie(){let side=Math.floor(rand(0,4)),x=side===0?-25:side===1?W+25:rand(0,W),y=side===2?-25:side===3?H+25:rand(0,H);let tough=Math.random()<Math.min(.08+wave*.018,.35);zombies.push({x,y,r:tough?16:12,hp:tough?3:1,max:tough?3:1,speed:rand(48,76)+wave*2.2,hit:0,tough})}
+function burst(x,y,color,n=8){for(let i=0;i<n;i++){let a=rand(0,Math.PI*2),s=rand(35,190);particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:rand(.18,.55),max:.55,color,r:rand(1,3)})}}
+function shoot(){if(fireCd>0)return;fireCd=.13;let a=Math.atan2(mouse.y-player.y,mouse.x-player.x);let spread=rand(-.035,.035);a+=spread;bullets.push({x:player.x+Math.cos(a)*16,y:player.y+Math.sin(a)*16,vx:Math.cos(a)*680,vy:Math.sin(a)*680,life:.8});shake=Math.max(shake,2.2);burst(player.x+Math.cos(a)*19,player.y+Math.sin(a)*19,'#ffdf8a',3)}
+function update(dt){
+ fireCd=Math.max(0,fireCd-dt);dash=Math.max(0,dash-dt);player.inv=Math.max(0,player.inv-dt);if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)$('toast').style.opacity=0}
+ let dx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),dy=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0),len=Math.hypot(dx,dy)||1;
+ let speed=player.speed*(dash>0?3.5:1);player.x+=dx/len*speed*dt;player.y+=dy/len*speed*dt;player.x=Math.max(18,Math.min(W-18,player.x));player.y=Math.max(18,Math.min(H-18,player.y));
+ player.angle=Math.atan2(mouse.y-player.y,mouse.x-player.x);if(mouse.down)shoot();
+ if(spawnLeft>0){spawnTimer-=dt;if(spawnTimer<=0){spawnZombie();spawnLeft--;spawnTimer=Math.max(.22,.8-wave*.035)}}else if(zombies.length===0){wave++;spawnLeft=7+wave*3;spawnTimer=1;player.hp=Math.min(100,player.hp+12);toast('WAVE '+wave+' — KEEP MOVING')}
+ for(let i=zombies.length-1;i>=0;i--){let z=zombies[i],a=Math.atan2(player.y-z.y,player.x-z.x);z.x+=Math.cos(a)*z.speed*dt;z.y+=Math.sin(a)*z.speed*dt;z.hit=Math.max(0,z.hit-dt);if(dist(z,player)<z.r+player.r&&player.inv<=0){player.hp-=18;player.inv=.65;shake=9;burst(player.x,player.y,'#ff2d95',12);updateHud();if(player.hp<=0){endGame();return}}}
+ for(let i=bullets.length-1;i>=0;i--){let b=bullets[i];b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;let dead=b.life<=0||b.x<0||b.x>W||b.y<0||b.y>H;for(let j=zombies.length-1;j>=0&&!dead;j--){let z=zombies[j];if(Math.hypot(b.x-z.x,b.y-z.y)<z.r+3){z.hp--;z.hit=.08;burst(b.x,b.y,'#ff477e',4);dead=true;if(z.hp<=0){score+=z.tough?250:100;kills++;burst(z.x,z.y,'#ff2d95',14);zombies.splice(j,1);updateHud()}}}if(dead)bullets.splice(i,1)}
+ for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.94;p.vy*=.94;p.life-=dt;if(p.life<=0)particles.splice(i,1)}
+ shake=Math.max(0,shake-dt*20);
+}
+function floor(){ctx.fillStyle='#100d20';ctx.fillRect(0,0,W,H);let g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,'rgba(255,45,149,.08)');g.addColorStop(1,'rgba(32,246,232,.07)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ ctx.strokeStyle='rgba(69,55,104,.28)';ctx.lineWidth=1;let size=54,ox=(performance.now()*.008)%size;for(let x=-size;x<W+size;x+=size){ctx.beginPath();ctx.moveTo(x+ox,0);ctx.lineTo(x+ox,H);ctx.stroke()}for(let y=0;y<H+size;y+=size){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ // neon arena perimeter and scattered cover
+ ctx.strokeStyle='rgba(255,45,149,.65)';ctx.lineWidth=3;ctx.shadowBlur=15;ctx.shadowColor='#ff2d95';ctx.strokeRect(12,12,W-24,H-24);ctx.shadowBlur=0;
+ for(let i=0;i<8;i++){let x=(i*173+80)%W,y=(i*97+120)%H;ctx.fillStyle='#21172e';ctx.fillRect(x,y,48,22);ctx.strokeStyle='rgba(32,246,232,.35)';ctx.strokeRect(x,y,48,22)}
+}
+function drawActor(x,y,r,color,angle,flash=false){ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.shadowBlur=18;ctx.shadowColor=color;ctx.fillStyle=flash?'#fff':color;ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#151020';ctx.fillRect(1,-5,r+12,10);ctx.fillStyle='#fff';ctx.fillRect(r+7,-2,7,4);ctx.restore()}
+function render(){ctx.save();if(shake>0)ctx.translate(rand(-shake,shake),rand(-shake,shake));floor();
+ // ambient neon signs
+ ctx.font="bold 22px Rajdhani";ctx.fillStyle='rgba(255,45,149,.28)';ctx.fillText('MOTEL',W-115,90);ctx.fillStyle='rgba(32,246,232,.22)';ctx.fillText('OPEN 24H',35,H-55);
+ for(let b of bullets){ctx.fillStyle='#ffe59a';ctx.shadowBlur=12;ctx.shadowColor='#ffb84d';ctx.beginPath();ctx.arc(b.x,b.y,3,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0}
+ for(let z of zombies){ctx.save();ctx.translate(z.x,z.y);ctx.shadowBlur=16;ctx.shadowColor=z.tough?'#b34cff':'#ff2d95';ctx.fillStyle=z.hit>0?'#fff':(z.tough?'#8d4ed1':'#a52b70');ctx.beginPath();ctx.arc(0,0,z.r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#ffe4f2';ctx.fillRect(-5,-3,3,3);ctx.fillRect(3,-3,3,3);ctx.restore()}
+ for(let p of particles){ctx.globalAlpha=Math.max(0,p.life/p.max);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,p.r,p.r)}ctx.globalAlpha=1;
+ let blink=player.inv>0&&Math.floor(performance.now()/65)%2===0;drawActor(player.x,player.y,player.r,'#20f6e8',player.angle,blink);
+ // scanlines
+ ctx.fillStyle='rgba(0,0,0,.12)';for(let y=0;y<H;y+=4)ctx.fillRect(0,y,W,1);
+ ctx.restore();
+}
+function endGame(){running=false;$('overlay').style.display='flex';$('overlay').innerHTML=`<div class="panel"><h1>WASTED</h1><div class="sub">THE NIGHT WINS</div><p>Счёт: <b style="color:#20f6e8">${score}</b><br>Уничтожено: <b style="color:#ff2d95">${kills}</b><br>Достигнутая волна: <b>${wave}</b></p><button id="again">ЕЩЁ ОДНА НОЧЬ</button></div>`;$('again').onclick=()=>{$('overlay').innerHTML='<div class="panel"><h1>NEON DEAD</h1><div class="sub">MIAMI · 1986</div><p>Ночь длинная. Патроны бесконечные.<br>Не дай им добраться до тебя.</p><div class="keys"><span><b>WASD</b> ДВИЖЕНИЕ</span><span><b>МЫШЬ</b> ПРИЦЕЛ</span><span><b>ЛКМ</b> ОГОНЬ</span><span><b>SPACE</b> DASH</span></div><button id="start">НАЧАТЬ ЗАЧИСТКУ</button></div>';$('start').onclick=start}}
+function loop(t){if(!running)return;let dt=Math.min((t-last)/1000,.033);last=t;update(dt);render();requestAnimationFrame(loop)}
+render();
+})();
+</script>
+</body></html>
